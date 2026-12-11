@@ -1,0 +1,2519 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control Logístico de Unidades de Carga</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tab-scroll::-webkit-scrollbar {
+      height: 4px;
+    }
+    .tab-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    body.is-readonly .admin-only,
+    body.is-readonly [data-action],
+    body.is-readonly #btnEditPrevDay {
+      display: none !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white shadow-sm sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
+          <i data-lucide="truck" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Control Logístico de Carga</h1>
+          <p class="text-xs text-slate-400">Gestión de unidades, demanda, análisis en oficina y despachos</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="cloudStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-medium border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span>Modo Local</span>
+        </span>
+        <button id="btnAdminAuth" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition hidden">
+          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+          <span>Acceso Admin</span>
+        </button>
+        <button id="btnFirebaseConfig" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-medium border border-slate-700 transition" title="Conectar con Firebase en tiempo real">
+          <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Firebase</span>
+        </button>
+        <button id="btnBackupJson" type="button" class="admin-only inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition" title="Descargar respaldo completo en JSON">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">Guardar Respaldo</span>
+        </button>
+        <button id="btnRestoreJson" type="button" class="admin-only inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition" title="Cargar respaldo JSON guardado">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">Cargar Respaldo</span>
+        </button>
+        <input id="inputRestoreJson" type="file" accept=".json,application/json" class="hidden" />
+        <button id="btnExportCsv" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Exportar CSV</span>
+        </button>
+        <button id="btnResetDemo" type="button" class="admin-only inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition" title="Restaurar datos de ejemplo">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span class="hidden lg:inline">Datos Demo</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="bg-slate-800/80 border-t border-slate-700/80">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto tab-scroll py-1.5" id="navTabs">
+        <button type="button" data-tab="resumen" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          <span>Resumen</span>
+        </button>
+        <button type="button" data-tab="disponibles" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+          <span>Disponibles</span>
+          <span id="badge-disponibles" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+        <button type="button" data-tab="demanda" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+          <span>Demanda</span>
+          <span id="badge-demanda" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+        <button type="button" data-tab="cargando" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="loader" class="w-4 h-4"></i>
+          <span>Cargando</span>
+          <span id="badge-cargando" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+        <button type="button" data-tab="esperando" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="clock" class="w-4 h-4"></i>
+          <span>Esperando Destino</span>
+          <span id="badge-esperando" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+        <button type="button" data-tab="despachadas" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Despachadas</span>
+          <span id="badge-despachadas" class="px-1.5 py-0.5 text-[11px] rounded-full bg-slate-700 text-slate-200">0</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Global Search & Quick Action Bar -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+      <div class="relative flex-1 max-w-md">
+        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+        <input id="globalSearch" type="text" placeholder="Buscar por económico, productor, localidad, folio, destino..." class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition" />
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="globalTypeFilter" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <option value="Todos">Todos los tipos</option>
+          <option value="Jaula">Jaula</option>
+          <option value="Torton">Torton</option>
+          <option value="Góndola">Góndola</option>
+        </select>
+        <button id="btnQuickNewUnit" type="button" class="admin-only inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Nueva Unidad</span>
+        </button>
+        <button id="btnQuickNewDemand" type="button" class="admin-only inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium shadow-sm transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Nueva Demanda</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Dynamic View Container -->
+    <div id="viewContainer"></div>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Modal Backdrop -->
+  <div id="modalBackdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 hidden items-center justify-center p-4">
+    <div id="modalPanel" class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h3 id="modalTitle" class="text-base font-bold text-slate-900">Modal</h3>
+        <button id="btnCloseModal" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="modalBody" class="p-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'logistica_carga_state_v2';
+      const FB_CONFIG_KEY = 'logistica_firebase_config_v1';
+      // Opcional: pega aquí tu objeto firebaseConfig antes de subir el HTML a Hosting/GitHub Pages
+      // para que cualquier persona se conecte automáticamente en modo Solo Lectura.
+      const HARDCODED_FIREBASE_CONFIG = {
+apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
+  authDomain: "logistica-cosecha-caz.firebaseapp.com",
+  databaseURL: "https://logistica-cosecha-caz-default-rtdb.firebaseio.com",
+  projectId: "logistica-cosecha-caz",
+  storageBucket: "logistica-cosecha-caz.firebasestorage.app",
+  messagingSenderId: "283688861834",
+  appId: "1:283688861834:web:d8f74c8d6eecd638c6ed73",
+  measurementId: "G-ZBDR1E0G7Q"};
+
+      const UNIT_TYPES = ['Jaula', 'Torton', 'Góndola'];
+
+      let fbApp = null;
+      let fbDb = null;
+      let fbAuth = null;
+      let fbUser = null;
+      let fbConnected = false;
+
+      const DEFAULT_DATA = {
+        diaAnterior: {
+          fecha: '2026-12-09',
+          unidadesCargadas: 7,
+          toneladasCargadas: 196.4,
+          unidadesDespachadas: 6,
+          toneladasDespachadas: 168.2
+        },
+        historialDespachos: [
+          {
+            id: 'h1',
+            economico: 'ECO-104',
+            tipo: 'Jaula',
+            destino: 'Molino El Bajío - León, Gto.',
+            folioUnico: 'FU-2026-0891',
+            folioEmpresa: 'EMP-4390',
+            fechaSalida: '2026-12-09',
+            horaSalida: '09:20',
+            pesoNetoTon: 31.4,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-09',
+            pesoNetoDescarga: 31.35
+          },
+          {
+            id: 'h2',
+            economico: 'ECO-118',
+            tipo: 'Jaula',
+            destino: 'Molino El Bajío - León, Gto.',
+            folioUnico: 'FU-2026-0892',
+            folioEmpresa: 'EMP-4391',
+            fechaSalida: '2026-12-09',
+            horaSalida: '11:05',
+            pesoNetoTon: 30.8,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-09',
+            pesoNetoDescarga: 30.75
+          },
+          {
+            id: 'h3',
+            economico: 'ECO-305',
+            tipo: 'Góndola',
+            destino: 'Planta Harinera Zacatecas',
+            folioUnico: 'FU-2026-0894',
+            folioEmpresa: 'EMP-4393',
+            fechaSalida: '2026-12-09',
+            horaSalida: '13:40',
+            pesoNetoTon: 29.6,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-09',
+            pesoNetoDescarga: 29.55
+          },
+          {
+            id: 'h4',
+            economico: 'ECO-218',
+            tipo: 'Torton',
+            destino: 'Bodega Regional Aguascalientes',
+            folioUnico: 'FU-2026-0895',
+            folioEmpresa: 'EMP-4394',
+            fechaSalida: '2026-12-09',
+            horaSalida: '15:10',
+            pesoNetoTon: 17.5,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-09',
+            pesoNetoDescarga: 17.48
+          },
+          {
+            id: 'h5',
+            economico: 'ECO-115',
+            tipo: 'Jaula',
+            destino: 'Planta Harinera Zacatecas',
+            folioUnico: 'FU-2026-0880',
+            folioEmpresa: 'EMP-4381',
+            fechaSalida: '2026-12-07',
+            horaSalida: '10:00',
+            pesoNetoTon: 31.0,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-07',
+            pesoNetoDescarga: 30.92
+          },
+          {
+            id: 'h6',
+            economico: 'ECO-121',
+            tipo: 'Jaula',
+            destino: 'Alimentos Balanceados Guadalajara',
+            folioUnico: 'FU-2026-0885',
+            folioEmpresa: 'EMP-4386',
+            fechaSalida: '2026-12-08',
+            horaSalida: '08:30',
+            pesoNetoTon: 30.5,
+            estadoViaje: 'Entregada',
+            fechaEntrega: '2026-12-08',
+            pesoNetoDescarga: 30.45
+          }
+        ],
+        units: [
+          {
+            id: 'u1',
+            economico: 'ECO-104',
+            placas: 'ZC-4821-A',
+            tipo: 'Jaula',
+            operador: 'Carlos Méndez',
+            capacidadTon: 32,
+            status: 'disponible',
+            ubicacion: 'Patio Norte - Bahía 2',
+            notas: 'Lona nueva y piso limpio',
+            asignacion: null,
+            analisis: null,
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 08:15'
+          },
+          {
+            id: 'u2',
+            economico: 'ECO-118',
+            placas: 'ZC-6204-A',
+            tipo: 'Jaula',
+            operador: 'Pedro Morales',
+            capacidadTon: 32,
+            status: 'disponible',
+            ubicacion: 'Patio Norte - Bahía 4',
+            notas: 'Lista para salir a campo',
+            asignacion: null,
+            analisis: null,
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 08:45'
+          },
+          {
+            id: 'u3',
+            economico: 'ECO-218',
+            placas: 'ZC-9034-B',
+            tipo: 'Torton',
+            operador: 'Roberto Salinas',
+            capacidadTon: 18,
+            status: 'disponible',
+            ubicacion: 'Patio Sur - Andén 1',
+            notas: 'Listo para carga inmediata',
+            asignacion: null,
+            analisis: null,
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 09:00'
+          },
+          {
+            id: 'u4',
+            economico: 'ECO-305',
+            placas: 'ZC-1129-C',
+            tipo: 'Góndola',
+            operador: 'Miguel Ángel Torres',
+            capacidadTon: 30,
+            status: 'disponible',
+            ubicacion: 'Patio Báscula',
+            notas: 'Compuerta trasera revisada',
+            asignacion: null,
+            analisis: null,
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 09:40'
+          },
+          {
+            id: 'u5',
+            economico: 'ECO-109',
+            placas: 'ZC-5510-A',
+            tipo: 'Jaula',
+            operador: 'Javier Herrera',
+            capacidadTon: 32,
+            status: 'cargando',
+            ubicacion: 'En campo - Sombrerete',
+            notas: 'Cargando cosecha en parcela',
+            asignacion: {
+              demandId: 'd1',
+              nombreProductor: 'José Guadalupe Reyes',
+              localidad: 'Sombrerete, Zac.',
+              horario: '09:00 - 13:00',
+              bascula: 'Báscula Ejidal San Martín',
+              horaAsignacion: '09:15'
+            },
+            analisis: null,
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 09:15'
+          },
+          {
+            id: 'u6',
+            economico: 'ECO-224',
+            placas: 'ZC-7742-B',
+            tipo: 'Torton',
+            operador: 'Luis Fernando Ortiz',
+            capacidadTon: 18,
+            status: 'cargando',
+            ubicacion: 'En oficina / Análisis generado',
+            notas: 'Llegada a oficina registrada',
+            asignacion: {
+              demandId: 'd2',
+              nombreProductor: 'Rancho Los Álamos (M. Gurrola)',
+              localidad: 'Fresnillo, Zac.',
+              horario: '10:00 - 12:30',
+              bascula: 'Báscula Central CAZ',
+              horaAsignacion: '10:05'
+            },
+            analisis: {
+              nombreProductor: 'Rancho Los Álamos (M. Gurrola)',
+              fechaCarga: '2026-12-09',
+              operador: 'Luis Fernando Ortiz',
+              humedad: 12.1,
+              pesoVolumetrico: 76.5,
+              impurezas: 1.4,
+              granoDanado: 1.8,
+              pesoBrutoTon: 27.1,
+              taraTon: 9.8,
+              pesoNetoTon: 17.3,
+              horaAnalisis: '13:10'
+            },
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 13:10'
+          },
+          {
+            id: 'u7',
+            economico: 'ECO-115',
+            placas: 'ZC-6190-A',
+            tipo: 'Jaula',
+            operador: 'Sergio Castañeda',
+            capacidadTon: 32,
+            status: 'esperando',
+            ubicacion: 'Patio de Espera - Carril 1',
+            notas: 'Análisis completo, esperando asignación de destino',
+            asignacion: {
+              demandId: 'd1',
+              nombreProductor: 'Agrícola Santa Rosa',
+              localidad: 'Miguel Auza, Zac.',
+              horario: '08:00 - 11:00',
+              bascula: 'Báscula La Victoria',
+              horaAsignacion: '08:05'
+            },
+            analisis: {
+              nombreProductor: 'Agrícola Santa Rosa',
+              fechaCarga: '2026-12-09',
+              operador: 'Sergio Castañeda',
+              humedad: 11.8,
+              pesoVolumetrico: 78.2,
+              impurezas: 1.1,
+              granoDanado: 1.2,
+              pesoBrutoTon: 45.2,
+              taraTon: 14.0,
+              pesoNetoTon: 31.2,
+              horaAnalisis: '11:45'
+            },
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 11:45'
+          },
+          {
+            id: 'u8',
+            economico: 'ECO-121',
+            placas: 'ZC-3911-A',
+            tipo: 'Jaula',
+            operador: 'Raúl Chávez',
+            capacidadTon: 32,
+            status: 'esperando',
+            ubicacion: 'Patio de Espera - Carril 2',
+            notas: 'Esperando confirmación de molino receptor',
+            asignacion: {
+              demandId: 'd3',
+              nombreProductor: 'Sociedad Prod. Río Grande',
+              localidad: 'Río Grande, Zac.',
+              horario: '08:30 - 12:00',
+              bascula: 'Báscula Norte',
+              horaAsignacion: '08:35'
+            },
+            analisis: {
+              nombreProductor: 'Sociedad Prod. Río Grande',
+              fechaCarga: '2026-12-09',
+              operador: 'Raúl Chávez',
+              humedad: 12.6,
+              pesoVolumetrico: 75.8,
+              impurezas: 1.9,
+              granoDanado: 2.1,
+              pesoBrutoTon: 44.1,
+              taraTon: 13.9,
+              pesoNetoTon: 30.2,
+              horaAnalisis: '12:20'
+            },
+            despacho: null,
+            descarga: null,
+            updatedAt: '2026-12-09 12:20'
+          },
+          {
+            id: 'u9',
+            economico: 'ECO-102',
+            placas: 'ZC-2098-A',
+            tipo: 'Jaula',
+            operador: 'Héctor Villalobos',
+            capacidadTon: 32,
+            status: 'despachada',
+            ubicacion: 'En ruta',
+            notas: 'Salida puntual',
+            asignacion: {
+              demandId: null,
+              nombreProductor: 'Ejido Calera Centro',
+              localidad: 'Calera, Zac.',
+              horario: '07:00 - 09:00',
+              bascula: 'Báscula Calera Sur',
+              horaAsignacion: '07:10'
+            },
+            analisis: {
+              nombreProductor: 'Ejido Calera Centro',
+              fechaCarga: '2026-12-09',
+              operador: 'Héctor Villalobos',
+              humedad: 12.0,
+              pesoVolumetrico: 77.4,
+              impurezas: 1.5,
+              granoDanado: 1.4,
+              pesoBrutoTon: 45.0,
+              taraTon: 13.8,
+              pesoNetoTon: 31.2,
+              horaAnalisis: '09:30'
+            },
+            despacho: {
+              destino: 'Molino El Bajío - León, Gto.',
+              folioUnico: 'FU-2026-0914',
+              folioEmpresa: 'EMP-4412',
+              horaSalida: '10:05',
+              estadoViaje: 'En Ruta',
+              observaciones: 'Ventana de descarga 17:00 hrs'
+            },
+            descarga: null,
+            updatedAt: '2026-12-09 10:05'
+          },
+          {
+            id: 'u10',
+            economico: 'ECO-207',
+            placas: 'ZC-8412-B',
+            tipo: 'Torton',
+            operador: 'Armando Lozano',
+            capacidadTon: 18,
+            status: 'despachada',
+            ubicacion: 'Entregado',
+            notas: 'Descarga completada con ticket',
+            asignacion: {
+              demandId: null,
+              nombreProductor: 'Productores Unidos Ojocaliente',
+              localidad: 'Ojocaliente, Zac.',
+              horario: '06:00 - 08:00',
+              bascula: 'Báscula Plaza',
+              horaAsignacion: '06:10'
+            },
+            analisis: {
+              nombreProductor: 'Productores Unidos Ojocaliente',
+              fechaCarga: '2026-12-09',
+              operador: 'Armando Lozano',
+              humedad: 11.5,
+              pesoVolumetrico: 78.0,
+              impurezas: 1.0,
+              granoDanado: 0.9,
+              pesoBrutoTon: 26.4,
+              taraTon: 9.4,
+              pesoNetoTon: 17.0,
+              horaAnalisis: '08:20'
+            },
+            despacho: {
+              destino: 'Bodega Regional Aguascalientes',
+              folioUnico: 'FU-2026-0908',
+              folioEmpresa: 'EMP-4405',
+              horaSalida: '08:40',
+              estadoViaje: 'Entregada',
+              observaciones: 'Sin contratiempos'
+            },
+            descarga: {
+              fecha: '2026-12-09',
+              folioTicket: 'TCK-78210',
+              pesoBrutoTon: 26.35,
+              taraTon: 9.40,
+              pesoNetoTon: 16.95
+            },
+            updatedAt: '2026-12-09 11:50'
+          }
+        ],
+        demands: [
+          {
+            id: 'd1',
+            nombreProductor: 'José Guadalupe Reyes',
+            tipo: 'Jaula',
+            cantidadRequerida: 3,
+            cantidadAsignada: 1,
+            horario: '09:00 - 16:00',
+            localidad: 'Sombrerete, Zac.',
+            bascula: 'Báscula Ejidal San Martín'
+          },
+          {
+            id: 'd2',
+            nombreProductor: 'Rancho Los Álamos (M. Gurrola)',
+            tipo: 'Torton',
+            cantidadRequerida: 2,
+            cantidadAsignada: 1,
+            horario: '10:00 - 15:00',
+            localidad: 'Fresnillo, Zac.',
+            bascula: 'Báscula Central CAZ'
+          },
+          {
+            id: 'd3',
+            nombreProductor: 'Sociedad Prod. Río Grande',
+            tipo: 'Góndola',
+            cantidadRequerida: 2,
+            cantidadAsignada: 0,
+            horario: '13:00 - 18:00',
+            localidad: 'Río Grande, Zac.',
+            bascula: 'Báscula Norte'
+          }
+        ]
+      };
+
+      let state = loadState();
+      let activeTab = 'resumen';
+      let searchTerm = '';
+      let typeFilter = 'Todos';
+      let summaryChart = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.units) && Array.isArray(parsed.demands)) {
+              if (!parsed.diaAnterior) parsed.diaAnterior = DEFAULT_DATA.diaAnterior;
+              if (!Array.isArray(parsed.historialDespachos)) parsed.historialDespachos = [];
+              return parsed;
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+        return JSON.parse(JSON.stringify(DEFAULT_DATA));
+      }
+
+      function isReadOnly() {
+        return fbConnected && !fbUser;
+      }
+
+      function updateCloudBadge() {
+        const badge = document.getElementById('cloudStatusBadge');
+        const authBtn = document.getElementById('btnAdminAuth');
+        if (!badge || !authBtn) return;
+
+        if (!fbConnected) {
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Modo Local</span>';
+          authBtn.classList.add('hidden');
+          document.body.classList.remove('is-readonly');
+          return;
+        }
+
+        authBtn.classList.remove('hidden');
+        if (fbUser) {
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>En vivo · Admin</span>';
+          authBtn.innerHTML = '<i data-lucide="unlock" class="w-3.5 h-3.5"></i><span>Salir Admin</span>';
+          authBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition';
+          document.body.classList.remove('is-readonly');
+        } else {
+          badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span><span>En vivo · Solo Lectura</span>';
+          authBtn.innerHTML = '<i data-lucide="lock" class="w-3.5 h-3.5"></i><span>Acceso Admin</span>';
+          authBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition';
+          document.body.classList.add('is-readonly');
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // ignore
+        }
+        if (fbConnected && fbDb && fbUser) {
+          try {
+            fbDb.ref('logistica_carga').set(state).catch((err) => {
+              showToast('Error al sincronizar con Firebase: ' + (err?.message || 'permiso denegado'), 'error');
+            });
+          } catch (e) {
+            // ignore
+          }
+        }
+      }
+
+      function getSavedFirebaseConfig() {
+        if (HARDCODED_FIREBASE_CONFIG && HARDCODED_FIREBASE_CONFIG.apiKey) {
+          return HARDCODED_FIREBASE_CONFIG;
+        }
+        try {
+          const raw = localStorage.getItem(FB_CONFIG_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (e) {
+          // ignore
+        }
+        return null;
+      }
+
+      function initFirebase(config) {
+        if (!config || !config.apiKey || !config.databaseURL || typeof firebase === 'undefined') {
+          fbConnected = false;
+          updateCloudBadge();
+          return false;
+        }
+        try {
+          if (firebase.apps && firebase.apps.length > 0) {
+            fbApp = firebase.app();
+          } else {
+            fbApp = firebase.initializeApp(config);
+          }
+          fbDb = firebase.database();
+          fbAuth = firebase.auth();
+          fbConnected = true;
+
+          fbAuth.onAuthStateChanged((user) => {
+            fbUser = user || null;
+            updateCloudBadge();
+            render();
+          });
+
+          fbDb.ref('logistica_carga').on('value', (snap) => {
+            const val = snap.val();
+            if (val && Array.isArray(val.units) && Array.isArray(val.demands)) {
+              if (!val.diaAnterior) val.diaAnterior = DEFAULT_DATA.diaAnterior;
+              if (!Array.isArray(val.historialDespachos)) val.historialDespachos = [];
+              state = val;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+              render();
+            }
+          }, (err) => {
+            showToast('No se pudo leer Firebase: ' + (err?.message || 'revisa reglas'), 'error');
+          });
+
+          updateCloudBadge();
+          return true;
+        } catch (err) {
+          fbConnected = false;
+          updateCloudBadge();
+          showToast('Configuración de Firebase inválida', 'error');
+          return false;
+        }
+      }
+
+      function todayStr() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+
+      function offsetDateStr(days) {
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+
+      function getCurrentWeekBounds() {
+        const now = new Date();
+        const day = now.getDay(); // 0=Dom, 1=Lun...
+        const diffToMon = day === 0 ? -6 : 1 - day;
+        const mon = new Date(now);
+        mon.setDate(now.getDate() + diffToMon);
+        const sun = new Date(mon);
+        sun.setDate(mon.getDate() + 6);
+        const fmt = (d) => {
+          const pad = (n) => String(n).padStart(2, '0');
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        };
+        return { start: fmt(mon), end: fmt(sun) };
+      }
+
+      function getAllDispatchRecords() {
+        const hist = Array.isArray(state.historialDespachos) ? state.historialDespachos : [];
+        const seen = new Set(hist.map((h) => `${h.economico}|${h.folioUnico}`));
+        const active = state.units
+          .filter((u) => u.status === 'despachada' && u.despacho)
+          .map((u) => ({
+            id: 'u_' + u.id,
+            economico: u.economico,
+            tipo: u.tipo,
+            destino: u.despacho.destino,
+            folioUnico: u.despacho.folioUnico,
+            folioEmpresa: u.despacho.folioEmpresa,
+            fechaSalida: u.despacho.fechaSalida || (u.updatedAt ? u.updatedAt.slice(0, 10) : todayStr()),
+            horaSalida: u.despacho.horaSalida || '--:--',
+            pesoNetoTon: Number(u.analisis?.pesoNetoTon || 0),
+            estadoViaje: u.despacho.estadoViaje || 'En Ruta',
+            fechaEntrega: u.descarga?.fecha || null,
+            pesoNetoDescarga: u.descarga?.pesoNetoTon ?? null
+          }))
+          .filter((r) => !seen.has(`${r.economico}|${r.folioUnico}`));
+        return [...hist, ...active];
+      }
+
+      function nowStr() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function timeStr() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function showToast(message, variant = 'success') {
+        const container = document.getElementById('toastContainer');
+        const colors = {
+          success: 'bg-emerald-600 text-white',
+          info: 'bg-slate-800 text-white',
+          warning: 'bg-amber-600 text-white',
+          error: 'bg-rose-600 text-white'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 transition-all duration-300 ${colors[variant] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      }
+
+      function openModal(title, bodyHtml, onReady) {
+        const backdrop = document.getElementById('modalBackdrop');
+        document.getElementById('modalTitle').textContent = title;
+        const body = document.getElementById('modalBody');
+        body.innerHTML = bodyHtml;
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+        if (window.lucide) lucide.createIcons();
+        if (typeof onReady === 'function') onReady(body);
+      }
+
+      function closeModal() {
+        const backdrop = document.getElementById('modalBackdrop');
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+      }
+
+      function typeBadge(tipo) {
+        const styles = {
+          'Jaula': 'bg-indigo-50 text-indigo-700 border-indigo-200',
+          'Torton': 'bg-sky-50 text-sky-700 border-sky-200',
+          'Góndola': 'bg-amber-50 text-amber-800 border-amber-200'
+        };
+        return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border ${styles[tipo] || 'bg-slate-100 text-slate-700 border-slate-200'}">${escapeHtml(tipo)}</span>`;
+      }
+
+      function filterUnits(status) {
+        const q = searchTerm.trim().toLowerCase();
+        return state.units.filter((u) => {
+          if (status && u.status !== status) return false;
+          if (typeFilter !== 'Todos' && u.tipo !== typeFilter) return false;
+          if (!q) return true;
+          const haystack = [
+            u.economico,
+            u.placas,
+            u.tipo,
+            u.operador,
+            u.ubicacion,
+            u.notas,
+            u.asignacion?.nombreProductor,
+            u.asignacion?.localidad,
+            u.asignacion?.bascula,
+            u.analisis?.nombreProductor,
+            u.despacho?.destino,
+            u.despacho?.folioUnico,
+            u.despacho?.folioEmpresa,
+            u.descarga?.folioTicket
+          ].filter(Boolean).join(' ').toLowerCase();
+          return haystack.includes(q);
+        });
+      }
+
+      function filterDemands() {
+        const q = searchTerm.trim().toLowerCase();
+        return state.demands.filter((d) => {
+          if (typeFilter !== 'Todos' && d.tipo !== typeFilter) return false;
+          if (!q) return true;
+          const haystack = [d.nombreProductor, d.tipo, d.horario, d.localidad, d.bascula].filter(Boolean).join(' ').toLowerCase();
+          return haystack.includes(q);
+        });
+      }
+
+      function updateBadgesAndNav() {
+        const counts = {
+          disponible: state.units.filter((u) => u.status === 'disponible').length,
+          demanda: state.demands.length,
+          cargando: state.units.filter((u) => u.status === 'cargando').length,
+          esperando: state.units.filter((u) => u.status === 'esperando').length,
+          despachada: state.units.filter((u) => u.status === 'despachada').length
+        };
+
+        document.getElementById('badge-disponibles').textContent = counts.disponible;
+        document.getElementById('badge-demanda').textContent = counts.demanda;
+        document.getElementById('badge-cargando').textContent = counts.cargando;
+        document.getElementById('badge-esperando').textContent = counts.esperando;
+        document.getElementById('badge-despachadas').textContent = counts.despachada;
+
+        document.querySelectorAll('.nav-tab').forEach((btn) => {
+          const isCurrent = btn.dataset.tab === activeTab;
+          if (isCurrent) {
+            btn.classList.add('bg-emerald-600', 'text-white', 'shadow-sm');
+            btn.classList.remove('text-slate-300', 'hover:bg-slate-700/70', 'hover:text-white');
+          } else {
+            btn.classList.remove('bg-emerald-600', 'text-white', 'shadow-sm');
+            btn.classList.add('text-slate-300', 'hover:bg-slate-700/70', 'hover:text-white');
+          }
+        });
+      }
+
+      function renderSummaryView() {
+        const disp = state.units.filter((u) => u.status === 'disponible');
+        const jaulasDisp = disp.filter((u) => u.tipo === 'Jaula');
+        const esp = state.units.filter((u) => u.status === 'esperando');
+        const jaulasEsp = esp.filter((u) => u.tipo === 'Jaula');
+        const ayer = state.diaAnterior || DEFAULT_DATA.diaAnterior;
+
+        const dispByType = UNIT_TYPES.map((t) => ({
+          tipo: t,
+          disp: disp.filter((u) => u.tipo === t).length,
+          demandaPend: state.demands.filter((d) => d.tipo === t).reduce((a, d) => a + Math.max(0, d.cantidadRequerida - d.cantidadAsignada), 0)
+        }));
+
+        return `
+          <div class="space-y-6">
+            <!-- KPI Cards requested for Resumen -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Carga del Día Anterior</span>
+                  <i data-lucide="package-plus" class="w-4 h-4 text-indigo-600"></i>
+                </div>
+                <p class="text-2xl font-bold text-slate-900 mt-1">${ayer.unidadesCargadas} <span class="text-xs font-normal text-slate-500">unidades</span></p>
+                <p class="text-xs text-slate-600 mt-1 font-medium">${Number(ayer.toneladasCargadas).toFixed(1)} ton netas · ${escapeHtml(ayer.fecha)}</p>
+              </div>
+
+              <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+                  <span>Despacho del Día Anterior</span>
+                  <i data-lucide="send" class="w-4 h-4 text-sky-600"></i>
+                </div>
+                <p class="text-2xl font-bold text-slate-900 mt-1">${ayer.unidadesDespachadas} <span class="text-xs font-normal text-slate-500">unidades</span></p>
+                <p class="text-xs text-slate-600 mt-1 font-medium">${Number(ayer.toneladasDespachadas).toFixed(1)} ton despachadas · ${escapeHtml(ayer.fecha)}</p>
+              </div>
+
+              <div class="bg-white p-4 rounded-xl border border-emerald-200 shadow-sm cursor-pointer hover:border-emerald-400 transition" data-goto="disponibles">
+                <div class="flex items-center justify-between text-xs font-medium text-emerald-700">
+                  <span>Jaulas Disponibles</span>
+                  <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+                </div>
+                <p class="text-2xl font-bold text-slate-900 mt-1">${jaulasDisp.length} <span class="text-xs font-normal text-slate-500">de ${disp.length} disp.</span></p>
+                <p class="text-[11px] text-slate-500 mt-1">${jaulasDisp.map((u) => escapeHtml(u.economico)).join(', ') || 'Sin jaulas libres'}</p>
+              </div>
+
+              <div class="bg-white p-4 rounded-xl border border-orange-200 shadow-sm cursor-pointer hover:border-orange-400 transition" data-goto="esperando">
+                <div class="flex items-center justify-between text-xs font-medium text-orange-700">
+                  <span>Jaulas Cargadas Esperando Destino</span>
+                  <i data-lucide="clock" class="w-4 h-4 text-orange-600"></i>
+                </div>
+                <p class="text-2xl font-bold text-slate-900 mt-1">${jaulasEsp.length}</p>
+                <p class="text-[11px] text-slate-500 mt-1">${jaulasEsp.reduce((a, u) => a + (Number(u.analisis?.pesoNetoTon) || 0), 0).toFixed(1)} ton netas listas</p>
+              </div>
+            </div>
+
+            <!-- Lists & Chart -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 class="text-base font-bold text-slate-900">Disponibilidad vs. Demanda por Tipo</h2>
+                    <p class="text-xs text-slate-500">Comparativa actual de unidades disponibles, demanda pendiente y en operación</p>
+                  </div>
+                  <button type="button" id="btnEditPrevDay" class="text-xs font-medium px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition">Editar Día Anterior</button>
+                </div>
+                <div class="relative h-64">
+                  <canvas id="summaryChartCanvas"></canvas>
+                </div>
+              </div>
+
+              <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900 mb-3">Jaulas Esperando Destino</h2>
+                  ${jaulasEsp.length === 0 ? `
+                    <p class="text-xs text-slate-500 py-4">No hay jaulas esperando destino en este momento.</p>
+                  ` : `
+                    <div class="space-y-2.5">
+                      ${jaulasEsp.map((u) => `
+                        <div class="p-3 rounded-lg bg-orange-50/70 border border-orange-200 flex items-center justify-between gap-2">
+                          <div>
+                            <div class="text-sm font-bold text-slate-900">${escapeHtml(u.economico)} · ${escapeHtml(u.operador)}</div>
+                            <div class="text-xs text-slate-600">${escapeHtml(u.analisis?.nombreProductor || u.asignacion?.nombreProductor || '-')}</div>
+                          </div>
+                          <span class="text-xs font-bold text-orange-800 whitespace-nowrap">${Number(u.analisis?.pesoNetoTon || 0).toFixed(2)} t</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  `}
+                </div>
+                <div class="mt-4 pt-3 border-t border-slate-100 space-y-2">
+                  <div class="text-xs text-slate-500 flex justify-between">
+                    <span>Balance Disponibles / Demanda:</span>
+                    <span class="font-semibold text-slate-800">${disp.length} disp. / ${dispByType.reduce((a, r) => a + r.demandaPend, 0)} req.</span>
+                  </div>
+                  <button type="button" data-goto="esperando" class="w-full py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition">Ir a Esperando Destino →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Despachos del Día Anterior por Destino & Resumen Semanal de Entregas -->
+            ${(() => {
+              const allRecords = getAllDispatchRecords();
+              const yesterdayDate = offsetDateStr(-1);
+              const yesterdayRecords = allRecords.filter((r) => r.fechaSalida === yesterdayDate);
+              const byDestYesterday = {};
+              yesterdayRecords.forEach((r) => {
+                const dest = r.destino || 'Sin destino';
+                if (!byDestYesterday[dest]) byDestYesterday[dest] = { destino: dest, unidades: 0, toneladas: 0 };
+                byDestYesterday[dest].unidades += 1;
+                byDestYesterday[dest].toneladas += Number(r.pesoNetoTon) || 0;
+              });
+              const yesterdayRows = Object.values(byDestYesterday).sort((a, b) => b.toneladas - a.toneladas);
+              const yesterdayTotalUds = yesterdayRows.reduce((s, r) => s + r.unidades, 0);
+              const yesterdayTotalTon = yesterdayRows.reduce((s, r) => s + r.toneladas, 0);
+
+              const week = getCurrentWeekBounds();
+              const weeklyDeliveries = allRecords.filter((r) => {
+                if (r.estadoViaje !== 'Entregada') return false;
+                const dStr = r.fechaEntrega || r.fechaSalida;
+                return dStr >= week.start && dStr <= week.end;
+              });
+              const byDestWeekly = {};
+              weeklyDeliveries.forEach((r) => {
+                const dest = r.destino || 'Sin destino';
+                const ton = Number(r.pesoNetoDescarga ?? r.pesoNetoTon) || 0;
+                if (!byDestWeekly[dest]) byDestWeekly[dest] = { destino: dest, unidades: 0, toneladas: 0 };
+                byDestWeekly[dest].unidades += 1;
+                byDestWeekly[dest].toneladas += ton;
+              });
+              const weeklyRows = Object.values(byDestWeekly).sort((a, b) => b.toneladas - a.toneladas);
+              const weeklyTotalUds = weeklyRows.reduce((s, r) => s + r.unidades, 0);
+              const weeklyTotalTon = weeklyRows.reduce((s, r) => s + r.toneladas, 0);
+
+              return `
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <!-- Cargas Despachadas el Día Anterior por Destino -->
+                  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <h2 class="text-base font-bold text-slate-900">Despachos del Día Anterior por Destino</h2>
+                        <p class="text-xs text-slate-500">Fecha: ${escapeHtml(yesterdayDate)} · Agrupado por destino</p>
+                      </div>
+                      <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">${yesterdayTotalUds} uds · ${yesterdayTotalTon.toFixed(2)} t</span>
+                    </div>
+                    ${yesterdayRows.length === 0 ? `
+                      <div class="p-6 text-center text-xs text-slate-500">No hay despachos registrados con fecha ${escapeHtml(yesterdayDate)}.</div>
+                    ` : `
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                          <thead>
+                            <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                              <th class="py-2.5 px-4 font-semibold">Destino</th>
+                              <th class="py-2.5 px-4 font-semibold text-center">Unidades</th>
+                              <th class="py-2.5 px-4 font-semibold text-right">Toneladas Totales</th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-slate-100">
+                            ${yesterdayRows.map((row) => `
+                              <tr class="hover:bg-slate-50/70">
+                                <td class="py-2.5 px-4 font-medium text-slate-900">${escapeHtml(row.destino)}</td>
+                                <td class="py-2.5 px-4 text-center font-semibold text-slate-700">${row.unidades}</td>
+                                <td class="py-2.5 px-4 text-right font-bold text-slate-900">${row.toneladas.toFixed(2)} t</td>
+                              </tr>
+                            `).join('')}
+                          </tbody>
+                          <tfoot>
+                            <tr class="bg-slate-50 border-t border-slate-200 font-bold text-slate-900">
+                              <td class="py-2.5 px-4">Total Día Anterior</td>
+                              <td class="py-2.5 px-4 text-center">${yesterdayTotalUds}</td>
+                              <td class="py-2.5 px-4 text-right text-sky-700">${yesterdayTotalTon.toFixed(2)} t</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    `}
+                  </div>
+
+                  <!-- Resumen Semanal de Entregas -->
+                  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <h2 class="text-base font-bold text-slate-900">Resumen Semanal de Entregas</h2>
+                        <p class="text-xs text-slate-500">Semana ${escapeHtml(week.start)} al ${escapeHtml(week.end)}</p>
+                      </div>
+                      <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">${weeklyTotalUds} entregas</span>
+                    </div>
+                    <div class="p-4 grid grid-cols-2 gap-3 border-b border-slate-100 bg-slate-50/50">
+                      <div class="bg-white p-3 rounded-lg border border-slate-200">
+                        <span class="text-[11px] font-medium text-slate-500 block">Total Unidades Entregadas</span>
+                        <span class="text-xl font-bold text-slate-900">${weeklyTotalUds} <span class="text-xs font-normal text-slate-500">unidades</span></span>
+                      </div>
+                      <div class="bg-white p-3 rounded-lg border border-emerald-200">
+                        <span class="text-[11px] font-medium text-emerald-700 block">Toneladas Totales Entregadas</span>
+                        <span class="text-xl font-bold text-emerald-900">${weeklyTotalTon.toFixed(2)} <span class="text-xs font-normal text-emerald-700">ton</span></span>
+                      </div>
+                    </div>
+                    ${weeklyRows.length === 0 ? `
+                      <div class="p-6 text-center text-xs text-slate-500">No hay entregas completadas registradas en esta semana.</div>
+                    ` : `
+                      <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                          <thead>
+                            <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                              <th class="py-2.5 px-4 font-semibold">Destino Entregado</th>
+                              <th class="py-2.5 px-4 font-semibold text-center">Unidades</th>
+                              <th class="py-2.5 px-4 font-semibold text-right">Toneladas Totales</th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-slate-100">
+                            ${weeklyRows.map((row) => `
+                              <tr class="hover:bg-slate-50/70">
+                                <td class="py-2.5 px-4 font-medium text-slate-900">${escapeHtml(row.destino)}</td>
+                                <td class="py-2.5 px-4 text-center font-semibold text-slate-700">${row.unidades}</td>
+                                <td class="py-2.5 px-4 text-right font-bold text-emerald-800">${row.toneladas.toFixed(2)} t</td>
+                              </tr>
+                            `).join('')}
+                          </tbody>
+                        </table>
+                      </div>
+                    `}
+                  </div>
+                </div>
+              `;
+            })()}
+          </div>
+        `;
+      }
+
+      function renderDisponiblesView() {
+        const list = filterUnits('disponible');
+        const counts = UNIT_TYPES.map((t) => ({
+          tipo: t,
+          count: state.units.filter((u) => u.status === 'disponible' && u.tipo === t).length
+        }));
+
+        return `
+          <div class="space-y-5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              ${counts.map((c) => `
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                  <div>
+                    <p class="text-xs text-slate-500 font-medium">Disponibles · ${escapeHtml(c.tipo)}</p>
+                    <p class="text-2xl font-bold text-slate-900 mt-0.5">${c.count}</p>
+                  </div>
+                  ${typeBadge(c.tipo)}
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">Unidades de Carga Disponibles</h2>
+                  <p class="text-xs text-slate-500">Unidades vacías con operador preasignado listas para salir a carga en campo</p>
+                </div>
+                <span class="text-xs font-medium text-slate-500">${list.length} mostradas</span>
+              </div>
+
+              ${list.length === 0 ? `
+                <div class="p-10 text-center text-slate-500 text-sm">No hay unidades disponibles que coincidan con el filtro actual.</div>
+              ` : `
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                        <th class="py-3 px-4 font-semibold">Económico / Placas</th>
+                        <th class="py-3 px-4 font-semibold">Tipo</th>
+                        <th class="py-3 px-4 font-semibold">Operador</th>
+                        <th class="py-3 px-4 font-semibold">Capacidad</th>
+                        <th class="py-3 px-4 font-semibold">Ubicación / Notas</th>
+                        <th class="py-3 px-4 font-semibold text-right">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-sm">
+                      ${list.map((u) => `
+                        <tr class="hover:bg-slate-50/70 transition">
+                          <td class="py-3 px-4">
+                            <div class="font-semibold text-slate-900">${escapeHtml(u.economico)}</div>
+                            <div class="text-xs text-slate-500">${escapeHtml(u.placas)}</div>
+                          </td>
+                          <td class="py-3 px-4">${typeBadge(u.tipo)}</td>
+                          <td class="py-3 px-4 text-slate-700">${escapeHtml(u.operador)}</td>
+                          <td class="py-3 px-4 font-medium text-slate-800">${Number(u.capacidadTon).toFixed(1)} ton</td>
+                          <td class="py-3 px-4">
+                            <div class="text-slate-800 text-xs font-medium">${escapeHtml(u.ubicacion || 'Patio principal')}</div>
+                            ${u.notas ? `<div class="text-xs text-slate-500 mt-0.5">${escapeHtml(u.notas)}</div>` : ''}
+                          </td>
+                          <td class="py-3 px-4 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                              <button type="button" data-action="edit-unit" data-id="${u.id}" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition" title="Editar">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                              </button>
+                              <button type="button" data-action="delete-unit" data-id="${u.id}" class="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition" title="Eliminar">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDemandaView() {
+        const list = filterDemands();
+        return `
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Demanda de Unidades</h2>
+                <p class="text-xs text-slate-500">Solicitudes de carga en campo; al asignar una unidad pasa directo a <strong>Cargando</strong> sin pedir peso</p>
+              </div>
+              <span class="text-xs font-medium text-slate-500">${list.length} solicitudes</span>
+            </div>
+
+            ${list.length === 0 ? `
+              <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500 text-sm">No hay demandas registradas para este filtro.</div>
+            ` : `
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                ${list.map((d) => {
+                  const pct = d.cantidadRequerida > 0 ? Math.min(100, Math.round((d.cantidadAsignada / d.cantidadRequerida) * 100)) : 0;
+                  const complete = d.cantidadAsignada >= d.cantidadRequerida;
+                  return `
+                    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col justify-between gap-3">
+                      <div class="space-y-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                          ${typeBadge(d.tipo)}
+                          <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">${escapeHtml(d.horario)}</span>
+                        </div>
+                        <div>
+                          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Productor</div>
+                          <h3 class="font-bold text-slate-900 text-sm leading-snug">${escapeHtml(d.nombreProductor)}</h3>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                          <div>
+                            <span class="text-slate-400 block text-[11px]">Localidad</span>
+                            <span class="font-medium text-slate-800">${escapeHtml(d.localidad)}</span>
+                          </div>
+                          <div>
+                            <span class="text-slate-400 block text-[11px]">Báscula</span>
+                            <span class="font-medium text-slate-800">${escapeHtml(d.bascula)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="space-y-2 pt-2 border-t border-slate-100">
+                        <div class="flex items-center justify-between text-xs">
+                          <span class="text-slate-500">Unidades asignadas</span>
+                          <span class="font-semibold ${complete ? 'text-emerald-700' : 'text-slate-800'}">${d.cantidadAsignada} / ${d.cantidadRequerida} (${pct}%)</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div class="h-full ${complete ? 'bg-emerald-500' : 'bg-amber-500'} transition-all" style="width: ${pct}%"></div>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-1">
+                          <button type="button" data-action="assign-demand" data-id="${d.id}" class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium transition ${complete ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-amber-600 hover:bg-amber-700 text-white'}">
+                            ${complete ? 'Asignar Adicional' : 'Asignar Unidad → Cargando'}
+                          </button>
+                          <button type="button" data-action="edit-demand" data-id="${d.id}" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition" title="Editar demanda">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                          </button>
+                          <button type="button" data-action="delete-demand" data-id="${d.id}" class="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition" title="Eliminar demanda">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      function renderCargandoView() {
+        const list = filterUnits('cargando');
+        return `
+          <div class="space-y-4">
+            <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Unidades Cargando</h2>
+                <p class="text-xs text-slate-500">Unidades asignadas en campo. Registra la llegada a oficina y análisis para moverlas a <strong>Esperando Destino</strong>.</p>
+              </div>
+              <span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">${list.length} en proceso</span>
+            </div>
+
+            ${list.length === 0 ? `
+              <div class="bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-500 text-sm">No hay unidades cargando actualmente. Asigna una unidad desde la pestaña Demanda.</div>
+            ` : `
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                ${list.map((u) => {
+                  const a = u.asignacion || {};
+                  const an = u.analisis;
+                  const hasAnalysis = Boolean(an);
+                  return `
+                    <div class="bg-white rounded-xl border ${hasAnalysis ? 'border-emerald-300' : 'border-slate-200'} shadow-sm p-4 space-y-3">
+                      <div class="flex items-start justify-between gap-2">
+                        <div>
+                          <div class="flex items-center gap-2">
+                            <span class="font-bold text-slate-900">${escapeHtml(u.economico)}</span>
+                            ${typeBadge(u.tipo)}
+                            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${hasAnalysis ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                              ${hasAnalysis ? 'Análisis Listo' : 'Cargando en Campo'}
+                            </span>
+                          </div>
+                          <p class="text-xs text-slate-500 mt-0.5">Operador: <strong>${escapeHtml(u.operador)}</strong> · Placas ${escapeHtml(u.placas)}</p>
+                        </div>
+                        <span class="text-xs text-slate-500 bg-slate-100 px-2 py-1 rounded-md">Asig: ${escapeHtml(a.horaAsignacion || '--:--')}</span>
+                      </div>
+
+                      <div class="p-3 rounded-lg bg-slate-50 border border-slate-100 grid grid-cols-2 gap-2 text-xs">
+                        <div class="col-span-2">
+                          <span class="text-slate-400 block text-[11px]">Productor</span>
+                          <span class="font-semibold text-slate-900">${escapeHtml(a.nombreProductor || 'Sin productor')}</span>
+                        </div>
+                        <div>
+                          <span class="text-slate-400 block text-[11px]">Localidad</span>
+                          <span class="font-medium text-slate-800">${escapeHtml(a.localidad || '-')}</span>
+                        </div>
+                        <div>
+                          <span class="text-slate-400 block text-[11px]">Báscula</span>
+                          <span class="font-medium text-slate-800">${escapeHtml(a.bascula || '-')}</span>
+                        </div>
+                      </div>
+
+                      ${hasAnalysis ? `
+                        <div class="p-3 rounded-lg bg-emerald-50/60 border border-emerald-200 space-y-2 text-xs">
+                          <div class="flex items-center justify-between font-semibold text-emerald-900">
+                            <span>Análisis de Oficina (${escapeHtml(an.fechaCarga)})</span>
+                            <span>Neto: ${Number(an.pesoNetoTon).toFixed(2)} ton</span>
+                          </div>
+                          <div class="grid grid-cols-4 gap-2 text-center">
+                            <div class="bg-white p-1.5 rounded border border-emerald-100">
+                              <span class="text-[10px] text-slate-500 block">Humedad</span>
+                              <span class="font-bold text-slate-800">${an.humedad}%</span>
+                            </div>
+                            <div class="bg-white p-1.5 rounded border border-emerald-100">
+                              <span class="text-[10px] text-slate-500 block">P. Vol.</span>
+                              <span class="font-bold text-slate-800">${an.pesoVolumetrico}</span>
+                            </div>
+                            <div class="bg-white p-1.5 rounded border border-emerald-100">
+                              <span class="text-[10px] text-slate-500 block">Impurezas</span>
+                              <span class="font-bold text-slate-800">${an.impurezas}%</span>
+                            </div>
+                            <div class="bg-white p-1.5 rounded border border-emerald-100">
+                              <span class="text-[10px] text-slate-500 block">G. Dañado</span>
+                              <span class="font-bold text-slate-800">${an.granoDanado}%</span>
+                            </div>
+                          </div>
+                          <div class="flex justify-between text-[11px] text-emerald-800 pt-1">
+                            <span>Bruto: <strong>${Number(an.pesoBrutoTon).toFixed(2)} t</strong></span>
+                            <span>Tara: <strong>${Number(an.taraTon).toFixed(2)} t</strong></span>
+                            <span>Neto: <strong>${Number(an.pesoNetoTon).toFixed(2)} t</strong></span>
+                          </div>
+                        </div>
+                      ` : ''}
+
+                      <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                        <button type="button" data-action="generate-analysis" data-id="${u.id}" class="flex-1 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                          ${hasAnalysis ? 'Editar Llegada y Análisis' : 'Llegada a Oficina y Generar Análisis'}
+                        </button>
+                        ${hasAnalysis ? `
+                          <button type="button" data-action="move-waiting" data-id="${u.id}" class="flex-1 py-2 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition">
+                            Mover a Esperando Destino →
+                          </button>
+                        ` : ''}
+                        <button type="button" data-action="cancel-load" data-id="${u.id}" class="py-2 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition" title="Cancelar carga y devolver unidad a Disponibles">
+                          Cancelar Carga
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      function renderEsperandoView() {
+        const list = filterUnits('esperando');
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Unidades Esperando Destino</h2>
+                <p class="text-xs text-slate-500">Unidades con análisis y pesaje completados esperando Folio Único, Folio Empresa y destino</p>
+              </div>
+              <span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 border border-orange-200">${list.length} en espera</span>
+            </div>
+
+            ${list.length === 0 ? `
+              <div class="p-10 text-center text-slate-500 text-sm">No hay unidades esperando destino.</div>
+            ` : `
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      <th class="py-3 px-4 font-semibold">Unidad / Operador</th>
+                      <th class="py-3 px-4 font-semibold">Productor / Fecha</th>
+                      <th class="py-3 px-4 font-semibold">Análisis</th>
+                      <th class="py-3 px-4 font-semibold">Pesaje (ton)</th>
+                      <th class="py-3 px-4 font-semibold text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${list.map((u) => {
+                      const an = u.analisis || {};
+                      return `
+                        <tr class="hover:bg-slate-50/70 transition">
+                          <td class="py-3 px-4">
+                            <div class="flex items-center gap-2">
+                              <span class="font-semibold text-slate-900">${escapeHtml(u.economico)}</span>
+                              ${typeBadge(u.tipo)}
+                            </div>
+                            <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(an.operador || u.operador)}</div>
+                          </td>
+                          <td class="py-3 px-4">
+                            <div class="font-medium text-slate-900">${escapeHtml(an.nombreProductor || u.asignacion?.nombreProductor || '-')}</div>
+                            <div class="text-xs text-slate-500">Carga: ${escapeHtml(an.fechaCarga || '-')}</div>
+                          </td>
+                          <td class="py-3 px-4 text-xs text-slate-700">
+                            <div>Hum: <strong>${an.humedad ?? '-'}%</strong> · P.Vol: <strong>${an.pesoVolumetrico ?? '-'}</strong></div>
+                            <div>Imp: <strong>${an.impurezas ?? '-'}%</strong> · G.Dañ: <strong>${an.granoDanado ?? '-'}%</strong></div>
+                          </td>
+                          <td class="py-3 px-4">
+                            <div class="font-bold text-slate-900">${Number(an.pesoNetoTon || 0).toFixed(2)} t netas</div>
+                            <div class="text-[11px] text-slate-500">B: ${Number(an.pesoBrutoTon || 0).toFixed(2)} · T: ${Number(an.taraTon || 0).toFixed(2)}</div>
+                          </td>
+                          <td class="py-3 px-4 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                              <button type="button" data-action="dispatch-unit" data-id="${u.id}" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition">Confirmar Despacho</button>
+                              <button type="button" data-action="back-to-loading" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition" title="Regresar a Cargando">← Cargando</button>
+                              <button type="button" data-action="cancel-load" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition" title="Cancelar carga y devolver unidad a Disponibles">Cancelar</button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      function renderDespachadasView() {
+        const list = filterUnits('despachada');
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Unidades Despachadas</h2>
+                <p class="text-xs text-slate-500">Control con Folio Único, Folio Empresa y registro de descarga al marcar como entregada</p>
+              </div>
+              <span class="text-xs font-medium px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">${list.length} despachadas</span>
+            </div>
+
+            ${list.length === 0 ? `
+              <div class="p-10 text-center text-slate-500 text-sm">No hay unidades despachadas registradas.</div>
+            ` : `
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      <th class="py-3 px-4 font-semibold">Unidad / Operador</th>
+                      <th class="py-3 px-4 font-semibold">Destino y Folios</th>
+                      <th class="py-3 px-4 font-semibold">Peso Origen / Productor</th>
+                      <th class="py-3 px-4 font-semibold">Descarga / Estado</th>
+                      <th class="py-3 px-4 font-semibold text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${list.map((u) => {
+                      const d = u.despacho || {};
+                      const an = u.analisis || {};
+                      const desc = u.descarga;
+                      const isDelivered = d.estadoViaje === 'Entregada';
+                      return `
+                        <tr class="hover:bg-slate-50/70 transition">
+                          <td class="py-3 px-4">
+                            <div class="flex items-center gap-2">
+                              <span class="font-semibold text-slate-900">${escapeHtml(u.economico)}</span>
+                              ${typeBadge(u.tipo)}
+                            </div>
+                            <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(an.operador || u.operador)}</div>
+                          </td>
+                          <td class="py-3 px-4">
+                            <div class="font-medium text-slate-900">${escapeHtml(d.destino || '-')}</div>
+                            <div class="text-xs text-slate-600 mt-0.5">Folio Único: <strong>${escapeHtml(d.folioUnico || '-')}</strong></div>
+                            <div class="text-xs text-slate-500">Folio Empresa: <strong>${escapeHtml(d.folioEmpresa || '-')}</strong> · Salida ${escapeHtml(d.horaSalida || '--:--')}</div>
+                          </td>
+                          <td class="py-3 px-4">
+                            <div class="text-xs font-medium text-slate-800">${escapeHtml(an.nombreProductor || '-')}</div>
+                            <div class="text-xs font-bold text-slate-900 mt-0.5">${Number(an.pesoNetoTon || 0).toFixed(2)} ton netas</div>
+                          </td>
+                          <td class="py-3 px-4">
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border ${isDelivered ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-sky-700 border-sky-200'}">
+                              ${escapeHtml(d.estadoViaje || 'En Ruta')}
+                            </span>
+                            ${desc ? `
+                              <div class="text-[11px] text-slate-600 mt-1">
+                                Ticket: <strong>${escapeHtml(desc.folioTicket)}</strong> (${escapeHtml(desc.fecha)})<br/>
+                                Neto desc: <strong>${Number(desc.pesoNetoTon).toFixed(2)} t</strong> (B:${Number(desc.pesoBrutoTon).toFixed(2)} / T:${Number(desc.taraTon).toFixed(2)})
+                              </div>
+                            ` : ''}
+                          </td>
+                          <td class="py-3 px-4 text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1.5">
+                              ${!isDelivered ? `<button type="button" data-action="mark-delivered" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition">Marcar Entregado</button>` : ''}
+                              <button type="button" data-action="release-unit" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">Liberar a Disponible</button>
+                            </div>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      function renderSummaryChart() {
+        const canvas = document.getElementById('summaryChartCanvas');
+        if (!canvas || typeof Chart === 'undefined') return;
+        if (summaryChart) {
+          summaryChart.destroy();
+          summaryChart = null;
+        }
+
+        const dispCounts = UNIT_TYPES.map((t) => state.units.filter((u) => u.status === 'disponible' && u.tipo === t).length);
+        const demandCounts = UNIT_TYPES.map((t) => state.demands.filter((d) => d.tipo === t).reduce((a, d) => a + Math.max(0, d.cantidadRequerida - d.cantidadAsignada), 0));
+        const activeCounts = UNIT_TYPES.map((t) => state.units.filter((u) => (u.status === 'cargando' || u.status === 'esperando') && u.tipo === t).length);
+
+        summaryChart = new Chart(canvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: UNIT_TYPES,
+            datasets: [
+              { label: 'Disponibles', data: dispCounts, backgroundColor: '#10b981', borderRadius: 6 },
+              { label: 'Demanda Pendiente', data: demandCounts, backgroundColor: '#f59e0b', borderRadius: 6 },
+              { label: 'Cargando / Esperando', data: activeCounts, backgroundColor: '#6366f1', borderRadius: 6 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, font: { family: 'Inter', size: 12 } } }
+            },
+            scales: {
+              y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 } }
+            }
+          }
+        });
+      }
+
+      function render() {
+        updateCloudBadge();
+        updateBadgesAndNav();
+        const container = document.getElementById('viewContainer');
+        if (activeTab === 'resumen') {
+          container.innerHTML = renderSummaryView();
+          renderSummaryChart();
+        } else if (activeTab === 'disponibles') {
+          container.innerHTML = renderDisponiblesView();
+        } else if (activeTab === 'demanda') {
+          container.innerHTML = renderDemandaView();
+        } else if (activeTab === 'cargando') {
+          container.innerHTML = renderCargandoView();
+        } else if (activeTab === 'esperando') {
+          container.innerHTML = renderEsperandoView();
+        } else if (activeTab === 'despachadas') {
+          container.innerHTML = renderDespachadasView();
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // Modals
+      function openPrevDayModal() {
+        const ayer = state.diaAnterior || DEFAULT_DATA.diaAnterior;
+        const html = `
+          <form id="prevDayForm" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha Día Anterior</label>
+              <input name="fecha" type="date" required value="${escapeHtml(ayer.fecha)}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Unidades Cargadas</label>
+                <input name="unidadesCargadas" type="number" min="0" required value="${ayer.unidadesCargadas}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Toneladas Cargadas</label>
+                <input name="toneladasCargadas" type="number" step="0.1" min="0" required value="${ayer.toneladasCargadas}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Unidades Despachadas</label>
+                <input name="unidadesDespachadas" type="number" min="0" required value="${ayer.unidadesDespachadas}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Toneladas Despachadas</label>
+                <input name="toneladasDespachadas" type="number" step="0.1" min="0" required value="${ayer.toneladasDespachadas}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg">Guardar</button>
+            </div>
+          </form>
+        `;
+        openModal('Editar Carga y Despacho del Día Anterior', html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#prevDayForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            state.diaAnterior = {
+              fecha: fd.get('fecha'),
+              unidadesCargadas: parseInt(fd.get('unidadesCargadas'), 10) || 0,
+              toneladasCargadas: parseFloat(fd.get('toneladasCargadas')) || 0,
+              unidadesDespachadas: parseInt(fd.get('unidadesDespachadas'), 10) || 0,
+              toneladasDespachadas: parseFloat(fd.get('toneladasDespachadas')) || 0
+            };
+            saveState();
+            closeModal();
+            showToast('Resumen del día anterior actualizado');
+            render();
+          });
+        });
+      }
+
+      function openUnitModal(unitId = null) {
+        const existing = unitId ? state.units.find((u) => u.id === unitId) : null;
+        const html = `
+          <form id="unitForm" class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Económico / ID *</label>
+                <input name="economico" required value="${escapeHtml(existing?.economico || '')}" placeholder="Ej. ECO-120" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Placas *</label>
+                <input name="placas" required value="${escapeHtml(existing?.placas || '')}" placeholder="Ej. ZC-1234-A" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Unidad *</label>
+                <select name="tipo" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                  ${UNIT_TYPES.map((t) => `<option value="${t}" ${existing?.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Capacidad Máx. (ton) *</label>
+                <input name="capacidadTon" type="number" step="0.1" min="1" required value="${escapeHtml(existing?.capacidadTon ?? '32')}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Operador Preasignado *</label>
+              <input name="operador" required value="${escapeHtml(existing?.operador || '')}" placeholder="Nombre completo del operador" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Ubicación en Patio</label>
+              <input name="ubicacion" value="${escapeHtml(existing?.ubicacion || 'Patio Principal')}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Notas</label>
+              <textarea name="notas" rows="2" placeholder="Condiciones de lona, piso, etc." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none">${escapeHtml(existing?.notas || '')}</textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg">${existing ? 'Guardar Cambios' : 'Registrar Unidad'}</button>
+            </div>
+          </form>
+        `;
+        openModal(existing ? `Editar ${existing.economico}` : 'Registrar Unidad Disponible', html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#unitForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const payload = {
+              economico: fd.get('economico').trim(),
+              placas: fd.get('placas').trim(),
+              tipo: fd.get('tipo'),
+              capacidadTon: parseFloat(fd.get('capacidadTon')) || 32,
+              operador: fd.get('operador').trim(),
+              ubicacion: fd.get('ubicacion').trim() || 'Patio Principal',
+              notas: fd.get('notas').trim(),
+              updatedAt: nowStr()
+            };
+            if (existing) {
+              Object.assign(existing, payload);
+              showToast(`Unidad ${existing.economico} actualizada`);
+            } else {
+              state.units.unshift({
+                id: 'u_' + Date.now(),
+                status: 'disponible',
+                asignacion: null,
+                analisis: null,
+                despacho: null,
+                descarga: null,
+                ...payload
+              });
+              showToast(`Unidad ${payload.economico} registrada en Disponibles`);
+              activeTab = 'disponibles';
+            }
+            saveState();
+            closeModal();
+            render();
+          });
+        });
+      }
+
+      function openDemandModal(demandId = null) {
+        const existing = demandId ? state.demands.find((d) => d.id === demandId) : null;
+        const html = `
+          <form id="demandForm" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nombre del Productor *</label>
+              <input name="nombreProductor" required value="${escapeHtml(existing?.nombreProductor || '')}" placeholder="Ej. José Guadalupe Reyes" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Unidad *</label>
+                <select name="tipo" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                  ${UNIT_TYPES.map((t) => `<option value="${t}" ${existing?.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Cantidad de Unidades *</label>
+                <input name="cantidadRequerida" type="number" min="1" required value="${escapeHtml(existing?.cantidadRequerida ?? '1')}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Horario *</label>
+                <input name="horario" required value="${escapeHtml(existing?.horario || '')}" placeholder="Ej. 09:00 - 15:00" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Localidad *</label>
+                <input name="localidad" required value="${escapeHtml(existing?.localidad || '')}" placeholder="Ej. Sombrerete, Zac." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Báscula *</label>
+              <input name="bascula" required value="${escapeHtml(existing?.bascula || '')}" placeholder="Ej. Báscula Ejidal San Martín" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-lg">${existing ? 'Guardar Cambios' : 'Crear Demanda'}</button>
+            </div>
+          </form>
+        `;
+        openModal(existing ? 'Editar Demanda' : 'Nueva Demanda de Unidades', html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#demandForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const payload = {
+              nombreProductor: fd.get('nombreProductor').trim(),
+              tipo: fd.get('tipo'),
+              cantidadRequerida: parseInt(fd.get('cantidadRequerida'), 10) || 1,
+              horario: fd.get('horario').trim(),
+              localidad: fd.get('localidad').trim(),
+              bascula: fd.get('bascula').trim()
+            };
+            if (existing) {
+              Object.assign(existing, payload);
+              showToast('Demanda actualizada');
+            } else {
+              state.demands.unshift({
+                id: 'd_' + Date.now(),
+                cantidadAsignada: 0,
+                ...payload
+              });
+              showToast('Nueva demanda registrada');
+              activeTab = 'demanda';
+            }
+            saveState();
+            closeModal();
+            render();
+          });
+        });
+      }
+
+      function openAssignDemandModal(demandId) {
+        const demand = state.demands.find((d) => d.id === demandId);
+        if (!demand) return;
+        const matching = state.units.filter((u) => u.status === 'disponible' && u.tipo === demand.tipo);
+
+        const html = `
+          <div class="space-y-3">
+            <div class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-0.5">
+              <div><strong>Productor:</strong> ${escapeHtml(demand.nombreProductor)}</div>
+              <div><strong>Localidad:</strong> ${escapeHtml(demand.localidad)} · <strong>Báscula:</strong> ${escapeHtml(demand.bascula)}</div>
+              <div><strong>Tipo:</strong> ${escapeHtml(demand.tipo)} (${demand.cantidadAsignada}/${demand.cantidadRequerida} asignadas) · <strong>Horario:</strong> ${escapeHtml(demand.horario)}</div>
+            </div>
+            <p class="text-xs text-slate-500">Al asignar, la unidad pasará directo a <strong>Cargando</strong> en campo (el peso y análisis se registran al llegar a oficina).</p>
+            ${matching.length === 0 ? `
+              <p class="text-sm text-slate-600 py-2">No hay unidades <strong>${escapeHtml(demand.tipo)}</strong> disponibles en este momento.</p>
+              <div class="flex justify-end">
+                <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cerrar</button>
+              </div>
+            ` : `
+              <div class="space-y-2 max-h-60 overflow-y-auto">
+                ${matching.map((u) => `
+                  <div class="p-3 rounded-lg border border-slate-200 flex items-center justify-between hover:bg-slate-50">
+                    <div>
+                      <div class="text-sm font-semibold text-slate-900">${escapeHtml(u.economico)} · ${escapeHtml(u.operador)}</div>
+                      <div class="text-xs text-slate-500">${escapeHtml(u.ubicacion)} · Cap. ${Number(u.capacidadTon).toFixed(1)} ton</div>
+                    </div>
+                    <button type="button" data-pick-unit="${u.id}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium">Asignar</button>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        `;
+        openModal('Asignar Unidad a Demanda', html, (body) => {
+          const closeBtn = body.querySelector('[data-close-modal]');
+          if (closeBtn) closeBtn.addEventListener('click', closeModal);
+
+          body.querySelectorAll('[data-pick-unit]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const uid = btn.dataset.pickUnit;
+              const u = state.units.find((x) => x.id === uid);
+              if (u) {
+                demand.cantidadAsignada += 1;
+                u.status = 'cargando';
+                u.ubicacion = `En campo - ${demand.localidad}`;
+                u.asignacion = {
+                  demandId: demand.id,
+                  nombreProductor: demand.nombreProductor,
+                  localidad: demand.localidad,
+                  horario: demand.horario,
+                  bascula: demand.bascula,
+                  horaAsignacion: timeStr()
+                };
+                u.analisis = null;
+                u.updatedAt = nowStr();
+                saveState();
+                closeModal();
+                activeTab = 'cargando';
+                showToast(`${u.economico} asignada y movida a Cargando`);
+                render();
+              }
+            });
+          });
+        });
+      }
+
+      function openAnalysisModal(unitId) {
+        const unit = state.units.find((u) => u.id === unitId);
+        if (!unit) return;
+        const a = unit.asignacion || {};
+        const an = unit.analisis || {};
+        const html = `
+          <form id="analysisForm" class="space-y-3">
+            <div class="p-3 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-between text-xs text-indigo-950">
+              <span>Unidad: <strong>${escapeHtml(unit.economico)}</strong> (${escapeHtml(unit.tipo)})</span>
+              <span>Localidad: <strong>${escapeHtml(a.localidad || '-')}</strong></span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Nombre del Productor *</label>
+                <input name="nombreProductor" required value="${escapeHtml(an.nombreProductor || a.nombreProductor || '')}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha de Carga *</label>
+                <input name="fechaCarga" type="date" required value="${escapeHtml(an.fechaCarga || todayStr())}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Operador (Preasignado) *</label>
+              <input name="operador" required value="${escapeHtml(an.operador || unit.operador || '')}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Humedad (%) *</label>
+                <input name="humedad" type="number" step="0.1" min="0" required value="${escapeHtml(an.humedad ?? '')}" placeholder="12.5" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Peso Vol. *</label>
+                <input name="pesoVolumetrico" type="number" step="0.1" min="0" required value="${escapeHtml(an.pesoVolumetrico ?? '')}" placeholder="76.0" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Impurezas (%) *</label>
+                <input name="impurezas" type="number" step="0.1" min="0" required value="${escapeHtml(an.impurezas ?? '')}" placeholder="1.5" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Grano Dañado (%) *</label>
+                <input name="granoDanado" type="number" step="0.1" min="0" required value="${escapeHtml(an.granoDanado ?? '')}" placeholder="1.8" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 pt-1">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Bruto (ton) *</label>
+                <input id="anBruto" name="pesoBrutoTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.pesoBrutoTon ?? '')}" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tara (ton) *</label>
+                <input id="anTara" name="taraTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.taraTon ?? (unit.tipo === 'Torton' ? '9.5' : '14.0'))}" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Peso Neto (ton) *</label>
+                <input id="anNeto" name="pesoNetoTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.pesoNetoTon ?? '')}" class="w-full px-2.5 py-2 text-sm bg-indigo-50 font-semibold border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg">Guardar Llegada y Análisis</button>
+            </div>
+          </form>
+        `;
+        openModal(`Llegada a Oficina y Análisis · ${unit.economico}`, html, (body) => {
+          const bruto = body.querySelector('#anBruto');
+          const tara = body.querySelector('#anTara');
+          const neto = body.querySelector('#anNeto');
+          const recalc = () => {
+            const b = parseFloat(bruto.value);
+            const t = parseFloat(tara.value);
+            if (!isNaN(b) && !isNaN(t)) {
+              neto.value = Math.max(0, b - t).toFixed(2);
+            }
+          };
+          bruto.addEventListener('input', recalc);
+          tara.addEventListener('input', recalc);
+
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#analysisForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            unit.analisis = {
+              nombreProductor: fd.get('nombreProductor').trim(),
+              fechaCarga: fd.get('fechaCarga'),
+              operador: fd.get('operador').trim(),
+              humedad: parseFloat(fd.get('humedad')) || 0,
+              pesoVolumetrico: parseFloat(fd.get('pesoVolumetrico')) || 0,
+              impurezas: parseFloat(fd.get('impurezas')) || 0,
+              granoDanado: parseFloat(fd.get('granoDanado')) || 0,
+              pesoBrutoTon: parseFloat(fd.get('pesoBrutoTon')) || 0,
+              taraTon: parseFloat(fd.get('taraTon')) || 0,
+              pesoNetoTon: parseFloat(fd.get('pesoNetoTon')) || 0,
+              horaAnalisis: timeStr()
+            };
+            unit.operador = unit.analisis.operador;
+            unit.ubicacion = 'En oficina / Análisis generado';
+            unit.updatedAt = nowStr();
+            saveState();
+            closeModal();
+            showToast(`Análisis generado para ${unit.economico}`);
+            render();
+          });
+        });
+      }
+
+      function openDispatchModal(unitId) {
+        const unit = state.units.find((u) => u.id === unitId);
+        if (!unit) return;
+        const an = unit.analisis || {};
+        const html = `
+          <form id="dispatchForm" class="space-y-3">
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <div><strong>${escapeHtml(unit.economico)}</strong> (${escapeHtml(unit.tipo)}) · Operador: ${escapeHtml(an.operador || unit.operador)}</div>
+              <div>Productor: <strong>${escapeHtml(an.nombreProductor || '-')}</strong> · Neto: <strong>${Number(an.pesoNetoTon || 0).toFixed(2)} ton</strong></div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Destino / Cliente / Molino *</label>
+              <input name="destino" required placeholder="Ej. Molino El Bajío - León, Gto." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Folio Único *</label>
+                <input name="folioUnico" required placeholder="Ej. FU-2026-0920" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Folio Empresa *</label>
+                <input name="folioEmpresa" required placeholder="Ej. EMP-4420" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Hora de Salida</label>
+                <input name="horaSalida" value="${timeStr()}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Observaciones</label>
+                <input name="observaciones" placeholder="Ventana de entrega..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-sky-600 hover:bg-sky-700 text-white rounded-lg">Confirmar Despacho</button>
+            </div>
+          </form>
+        `;
+        openModal(`Confirmar Despacho · ${unit.economico}`, html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#dispatchForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            unit.despacho = {
+              destino: fd.get('destino').trim(),
+              folioUnico: fd.get('folioUnico').trim(),
+              folioEmpresa: fd.get('folioEmpresa').trim(),
+              fechaSalida: todayStr(),
+              horaSalida: fd.get('horaSalida').trim() || timeStr(),
+              estadoViaje: 'En Ruta',
+              observaciones: fd.get('observaciones').trim()
+            };
+            unit.status = 'despachada';
+            unit.ubicacion = 'En ruta';
+            unit.updatedAt = nowStr();
+            if (!Array.isArray(state.historialDespachos)) state.historialDespachos = [];
+            state.historialDespachos.unshift({
+              id: 'h_' + Date.now(),
+              economico: unit.economico,
+              tipo: unit.tipo,
+              destino: unit.despacho.destino,
+              folioUnico: unit.despacho.folioUnico,
+              folioEmpresa: unit.despacho.folioEmpresa,
+              fechaSalida: unit.despacho.fechaSalida,
+              horaSalida: unit.despacho.horaSalida,
+              pesoNetoTon: Number(unit.analisis?.pesoNetoTon || 0),
+              estadoViaje: 'En Ruta',
+              fechaEntrega: null,
+              pesoNetoDescarga: null
+            });
+            saveState();
+            closeModal();
+            activeTab = 'despachadas';
+            showToast(`${unit.economico} despachada a ${unit.despacho.destino}`);
+            render();
+          });
+        });
+      }
+
+      function openDeliveryModal(unitId) {
+        const unit = state.units.find((u) => u.id === unitId);
+        if (!unit) return;
+        const an = unit.analisis || {};
+        const html = `
+          <form id="deliveryForm" class="space-y-3">
+            <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-0.5">
+              <div><strong>${escapeHtml(unit.economico)}</strong> · Destino: ${escapeHtml(unit.despacho?.destino || '-')}</div>
+              <div>Peso Neto Origen: <strong>${Number(an.pesoNetoTon || 0).toFixed(2)} ton</strong></div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Fecha de Descarga *</label>
+                <input name="fecha" type="date" required value="${todayStr()}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Folio de Ticket *</label>
+                <input name="folioTicket" required placeholder="Ej. TCK-78500" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Peso Bruto (ton) *</label>
+                <input id="descBruto" name="pesoBrutoTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.pesoBrutoTon ?? '')}" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Tara (ton) *</label>
+                <input id="descTara" name="taraTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.taraTon ?? '')}" class="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Peso Neto (ton) *</label>
+                <input id="descNeto" name="pesoNetoTon" type="number" step="0.01" min="0" required value="${escapeHtml(an.pesoNetoTon ?? '')}" class="w-full px-2.5 py-2 text-sm bg-emerald-50 font-semibold border border-emerald-200 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg">Guardar Descarga y Entregar</button>
+            </div>
+          </form>
+        `;
+        openModal(`Registrar Descarga · ${unit.economico}`, html, (body) => {
+          const bruto = body.querySelector('#descBruto');
+          const tara = body.querySelector('#descTara');
+          const neto = body.querySelector('#descNeto');
+          const recalc = () => {
+            const b = parseFloat(bruto.value);
+            const t = parseFloat(tara.value);
+            if (!isNaN(b) && !isNaN(t)) {
+              neto.value = Math.max(0, b - t).toFixed(2);
+            }
+          };
+          bruto.addEventListener('input', recalc);
+          tara.addEventListener('input', recalc);
+
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#deliveryForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            unit.descarga = {
+              fecha: fd.get('fecha'),
+              folioTicket: fd.get('folioTicket').trim(),
+              pesoBrutoTon: parseFloat(fd.get('pesoBrutoTon')) || 0,
+              taraTon: parseFloat(fd.get('taraTon')) || 0,
+              pesoNetoTon: parseFloat(fd.get('pesoNetoTon')) || 0
+            };
+            if (unit.despacho) {
+              unit.despacho.estadoViaje = 'Entregada';
+            }
+            unit.ubicacion = 'Entregado';
+            unit.updatedAt = nowStr();
+            if (!Array.isArray(state.historialDespachos)) state.historialDespachos = [];
+            const match = state.historialDespachos.find(
+              (h) => h.economico === unit.economico && h.folioUnico === unit.despacho?.folioUnico
+            );
+            if (match) {
+              match.estadoViaje = 'Entregada';
+              match.fechaEntrega = unit.descarga.fecha;
+              match.pesoNetoDescarga = unit.descarga.pesoNetoTon;
+            } else if (unit.despacho) {
+              state.historialDespachos.unshift({
+                id: 'h_' + Date.now(),
+                economico: unit.economico,
+                tipo: unit.tipo,
+                destino: unit.despacho.destino,
+                folioUnico: unit.despacho.folioUnico,
+                folioEmpresa: unit.despacho.folioEmpresa,
+                fechaSalida: unit.despacho.fechaSalida || todayStr(),
+                horaSalida: unit.despacho.horaSalida || '--:--',
+                pesoNetoTon: Number(unit.analisis?.pesoNetoTon || 0),
+                estadoViaje: 'Entregada',
+                fechaEntrega: unit.descarga.fecha,
+                pesoNetoDescarga: unit.descarga.pesoNetoTon
+              });
+            }
+            saveState();
+            closeModal();
+            showToast(`${unit.economico} marcada como Entregada`);
+            render();
+          });
+        });
+      }
+
+      function confirmActionModal(title, message, confirmLabel, onConfirm) {
+        const html = `
+          <p class="text-sm text-slate-600">${escapeHtml(message)}</p>
+          <div class="flex justify-end gap-2 pt-3">
+            <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+            <button type="button" id="btnConfirmAction" class="px-4 py-2 text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white rounded-lg">${escapeHtml(confirmLabel)}</button>
+          </div>
+        `;
+        openModal(title, html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#btnConfirmAction').addEventListener('click', () => {
+            closeModal();
+            onConfirm();
+          });
+        });
+      }
+
+      function exportCsv() {
+        const headers = ['Economico', 'Placas', 'Tipo', 'Estado', 'Operador', 'Productor', 'Fecha_Carga', 'Humedad', 'Peso_Vol', 'Impurezas', 'Grano_Danado', 'Neto_Origen_Ton', 'Destino', 'Folio_Unico', 'Folio_Empresa', 'Ticket_Descarga', 'Neto_Descarga_Ton'];
+        const rows = state.units.map((u) => [
+          u.economico,
+          u.placas,
+          u.tipo,
+          u.status,
+          u.analisis?.operador || u.operador,
+          u.analisis?.nombreProductor || u.asignacion?.nombreProductor || '',
+          u.analisis?.fechaCarga || '',
+          u.analisis?.humedad ?? '',
+          u.analisis?.pesoVolumetrico ?? '',
+          u.analisis?.impurezas ?? '',
+          u.analisis?.granoDanado ?? '',
+          u.analisis?.pesoNetoTon ?? '',
+          u.despacho?.destino || '',
+          u.despacho?.folioUnico || '',
+          u.despacho?.folioEmpresa || '',
+          u.descarga?.folioTicket || '',
+          u.descarga?.pesoNetoTon ?? ''
+        ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+        const csv = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `logistica_unidades_${todayStr()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Reporte CSV exportado');
+      }
+
+      // Event Delegation
+      document.getElementById('navTabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('.nav-tab');
+        if (!btn) return;
+        activeTab = btn.dataset.tab;
+        render();
+      });
+
+      document.getElementById('globalSearch').addEventListener('input', (e) => {
+        searchTerm = e.target.value;
+        render();
+      });
+
+      document.getElementById('globalTypeFilter').addEventListener('change', (e) => {
+        typeFilter = e.target.value;
+        render();
+      });
+
+      document.getElementById('btnQuickNewUnit').addEventListener('click', () => openUnitModal());
+      document.getElementById('btnQuickNewDemand').addEventListener('click', () => openDemandModal());
+      function exportBackupJson() {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `respaldo_logistica_${todayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Respaldo JSON guardado');
+      }
+
+      document.getElementById('btnBackupJson').addEventListener('click', exportBackupJson);
+      document.getElementById('btnRestoreJson').addEventListener('click', () => {
+        document.getElementById('inputRestoreJson').click();
+      });
+      document.getElementById('inputRestoreJson').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ''));
+            if (!parsed || !Array.isArray(parsed.units) || !Array.isArray(parsed.demands)) {
+              showToast('El archivo no tiene un formato de respaldo válido', 'error');
+              return;
+            }
+            if (!parsed.diaAnterior) parsed.diaAnterior = DEFAULT_DATA.diaAnterior;
+            state = parsed;
+            saveState();
+            showToast('Respaldo cargado correctamente');
+            render();
+          } catch (err) {
+            showToast('Error al leer el archivo de respaldo', 'error');
+          } finally {
+            e.target.value = '';
+          }
+        };
+        reader.readAsText(file);
+      });
+      document.getElementById('btnExportCsv').addEventListener('click', exportCsv);
+      document.getElementById('btnCloseModal').addEventListener('click', closeModal);
+      document.getElementById('modalBackdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'modalBackdrop') closeModal();
+      });
+
+      document.getElementById('btnResetDemo').addEventListener('click', () => {
+        confirmActionModal(
+          'Restaurar datos de ejemplo',
+          'Se reemplazarán los cambios guardados localmente por los datos iniciales de demostración.',
+          'Restaurar',
+          () => {
+            state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveState();
+            showToast('Datos de ejemplo restaurados', 'info');
+            render();
+          }
+        );
+      });
+
+      document.getElementById('viewContainer').addEventListener('click', (e) => {
+        if (e.target.id === 'btnEditPrevDay' || e.target.closest('#btnEditPrevDay')) {
+          openPrevDayModal();
+          return;
+        }
+
+        const gotoEl = e.target.closest('[data-goto]');
+        if (gotoEl) {
+          activeTab = gotoEl.dataset.goto;
+          render();
+          return;
+        }
+
+        const actionBtn = e.target.closest('[data-action]');
+        if (!actionBtn) return;
+        const action = actionBtn.dataset.action;
+        const id = actionBtn.dataset.id;
+
+        if (action === 'edit-unit') openUnitModal(id);
+        else if (action === 'edit-demand') openDemandModal(id);
+        else if (action === 'assign-demand') openAssignDemandModal(id);
+        else if (action === 'generate-analysis') openAnalysisModal(id);
+        else if (action === 'dispatch-unit') openDispatchModal(id);
+        else if (action === 'mark-delivered') openDeliveryModal(id);
+        else if (action === 'delete-unit') {
+          const u = state.units.find((x) => x.id === id);
+          confirmActionModal('Eliminar unidad', `¿Eliminar la unidad ${u?.economico || ''}?`, 'Eliminar', () => {
+            state.units = state.units.filter((x) => x.id !== id);
+            saveState();
+            showToast('Unidad eliminada', 'warning');
+            render();
+          });
+        } else if (action === 'delete-demand') {
+          const d = state.demands.find((x) => x.id === id);
+          confirmActionModal('Eliminar demanda', `¿Eliminar la solicitud de "${d?.nombreProductor || ''}"?`, 'Eliminar', () => {
+            state.demands = state.demands.filter((x) => x.id !== id);
+            saveState();
+            showToast('Demanda eliminada', 'warning');
+            render();
+          });
+        } else if (action === 'move-waiting') {
+          const u = state.units.find((x) => x.id === id);
+          if (u) {
+            u.status = 'esperando';
+            u.ubicacion = 'Patio de Espera';
+            u.updatedAt = nowStr();
+            saveState();
+            activeTab = 'esperando';
+            showToast(`${u.economico} movida a Esperando Destino`);
+            render();
+          }
+        } else if (action === 'back-to-loading') {
+          const u = state.units.find((x) => x.id === id);
+          if (u) {
+            u.status = 'cargando';
+            u.updatedAt = nowStr();
+            saveState();
+            showToast(`${u.economico} regresada a Cargando`, 'info');
+            render();
+          }
+        } else if (action === 'cancel-load') {
+          const u = state.units.find((x) => x.id === id);
+          if (!u) return;
+          confirmActionModal(
+            'Cancelar carga',
+            `¿Cancelar la carga de ${u.economico}? La unidad volverá a estar Disponible y se liberará su asignación en Demanda.`,
+            'Cancelar Carga',
+            () => {
+              if (u.asignacion?.demandId) {
+                const dem = state.demands.find((d) => d.id === u.asignacion.demandId);
+                if (dem && dem.cantidadAsignada > 0) {
+                  dem.cantidadAsignada -= 1;
+                }
+              }
+              u.status = 'disponible';
+              u.asignacion = null;
+              u.analisis = null;
+              u.despacho = null;
+              u.descarga = null;
+              u.ubicacion = 'Patio Principal';
+              u.notas = 'Carga cancelada - unidad disponible';
+              u.updatedAt = nowStr();
+              saveState();
+              showToast(`Carga cancelada; ${u.economico} vuelve a Disponibles`, 'warning');
+              render();
+            }
+          );
+        } else if (action === 'release-unit') {
+          const u = state.units.find((x) => x.id === id);
+          if (u) {
+            u.status = 'disponible';
+            u.asignacion = null;
+            u.analisis = null;
+            u.despacho = null;
+            u.descarga = null;
+            u.ubicacion = 'Patio Principal';
+            u.notas = 'Liberada tras viaje anterior';
+            u.updatedAt = nowStr();
+            saveState();
+            showToast(`${u.economico} disponible nuevamente`);
+            render();
+          }
+        }
+      });
+
+      function openFirebaseModal() {
+        const current = getSavedFirebaseConfig();
+        const html = `
+          <form id="fbConfigForm" class="space-y-3">
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Pega el objeto <strong>firebaseConfig</strong> (JSON) de tu proyecto de Firebase (Realtime Database + Authentication) para activar la sincronización en tiempo real.
+            </p>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">firebaseConfig (JSON) *</label>
+              <textarea name="configJson" rows="6" required placeholder='{
+  "apiKey": "...",
+  "authDomain": "...",
+  "databaseURL": "https://tu-proyecto-default-rtdb.firebaseio.com",
+  "projectId": "...",
+  "appId": "..."
+}' class="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none">${current ? escapeHtml(JSON.stringify(current, null, 2)) : ''}</textarea>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+              ${current && !HARDCODED_FIREBASE_CONFIG ? `<button type="button" id="btnDisconnectFb" class="px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 rounded-lg">Desconectar</button>` : '<span></span>'}
+              <div class="flex items-center gap-2">
+                <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+                <button type="submit" class="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg">Conectar</button>
+              </div>
+            </div>
+          </form>
+        `;
+        openModal('Conectar Firebase en Tiempo Real', html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          const discBtn = body.querySelector('#btnDisconnectFb');
+          if (discBtn) {
+            discBtn.addEventListener('click', () => {
+              try { localStorage.removeItem(FB_CONFIG_KEY); } catch (e) {}
+              fbConnected = false;
+              fbUser = null;
+              closeModal();
+              updateCloudBadge();
+              showToast('Firebase desconectado; modo local activo', 'info');
+              render();
+            });
+          }
+          body.querySelector('#fbConfigForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const raw = new FormData(e.target).get('configJson').trim();
+            try {
+              const parsed = JSON.parse(raw);
+              if (!parsed.apiKey || !parsed.databaseURL) {
+                showToast('Falta apiKey o databaseURL en la configuración', 'error');
+                return;
+              }
+              try { localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(parsed)); } catch (err) {}
+              closeModal();
+              if (initFirebase(parsed)) {
+                showToast('Conectado a Firebase en tiempo real');
+              }
+            } catch (err) {
+              showToast('El texto debe ser un JSON válido (con comillas dobles)', 'error');
+            }
+          });
+        });
+      }
+
+      function openAdminAuthModal() {
+        if (!fbConnected || !fbAuth) return;
+        if (fbUser) {
+          fbAuth.signOut().then(() => {
+            showToast('Sesión Admin cerrada (Modo Solo Lectura)', 'info');
+          });
+          return;
+        }
+        const html = `
+          <form id="adminLoginForm" class="space-y-3">
+            <p class="text-xs text-slate-600">Inicia sesión con el usuario administrador creado en <strong>Firebase Authentication</strong> para habilitar edición y sincronización.</p>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Correo electrónico *</label>
+              <input name="email" type="email" required placeholder="admin@tuempresa.com" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Contraseña *</label>
+              <input name="password" type="password" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" data-close-modal class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+              <button type="submit" class="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg">Entrar como Admin</button>
+            </div>
+          </form>
+        `;
+        openModal('Acceso Administrador', html, (body) => {
+          body.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+          body.querySelector('#adminLoginForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.target);
+            const email = fd.get('email').trim();
+            const pass = fd.get('password');
+            fbAuth.signInWithEmailAndPassword(email, pass)
+              .then(() => {
+                closeModal();
+                showToast('Modo Administrador activado');
+                // Si la nube aún está vacía, preguntar o subir estado inicial automáticamente si no existe
+                fbDb.ref('logistica_carga').once('value').then((snap) => {
+                  if (!snap.exists()) {
+                    saveState();
+                  }
+                });
+              })
+              .catch((err) => {
+                showToast('Error de acceso: ' + (err?.message || 'verifica credenciales'), 'error');
+              });
+          });
+        });
+      }
+
+      document.getElementById('btnFirebaseConfig').addEventListener('click', openFirebaseModal);
+      document.getElementById('btnAdminAuth').addEventListener('click', openAdminAuthModal);
+
+      window.addEventListener('load', () => {
+        const savedCfg = getSavedFirebaseConfig();
+        if (savedCfg) {
+          initFirebase(savedCfg);
+        }
+        render();
+      });
+    })();
+  </script>
+</body>
+</html>
