@@ -167,16 +167,17 @@
       const FB_CONFIG_KEY = 'logistica_firebase_config_v1';
       // Opcional: pega aquí tu objeto firebaseConfig antes de subir el HTML a Hosting/GitHub Pages
       // para que cualquier persona se conecte automáticamente en modo Solo Lectura.
-      const HARDCODED_FIREBASE_CONFIG = {
-apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
+      const HARDCODED_FIREBASE_CONFIG = 
+{
+  apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
   authDomain: "logistica-cosecha-caz.firebaseapp.com",
   databaseURL: "https://logistica-cosecha-caz-default-rtdb.firebaseio.com",
   projectId: "logistica-cosecha-caz",
   storageBucket: "logistica-cosecha-caz.firebasestorage.app",
   messagingSenderId: "283688861834",
   appId: "1:283688861834:web:d8f74c8d6eecd638c6ed73",
-  measurementId: "G-ZBDR1E0G7Q"};
-
+  measurementId: "G-ZBDR1E0G7Q"
+};
       const UNIT_TYPES = ['Jaula', 'Torton', 'Góndola'];
 
       let fbApp = null;
@@ -1521,6 +1522,7 @@ apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
                           <td class="py-3 px-4 text-right whitespace-nowrap">
                             <div class="inline-flex items-center gap-1.5">
                               ${!isDelivered ? `<button type="button" data-action="mark-delivered" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition">Marcar Entregado</button>` : ''}
+                              <button type="button" data-action="back-to-waiting" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-xs font-medium transition" title="Regresar a Esperando Destino por error">← Esperando Destino</button>
                               <button type="button" data-action="release-unit" data-id="${u.id}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">Liberar a Disponible</button>
                             </div>
                           </td>
@@ -1841,6 +1843,7 @@ apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
               const u = state.units.find((x) => x.id === uid);
               if (u) {
                 demand.cantidadAsignada += 1;
+                const demandCompleted = demand.cantidadAsignada >= demand.cantidadRequerida;
                 u.status = 'cargando';
                 u.ubicacion = `En campo - ${demand.localidad}`;
                 u.asignacion = {
@@ -1853,10 +1856,17 @@ apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
                 };
                 u.analisis = null;
                 u.updatedAt = nowStr();
+                if (demandCompleted) {
+                  state.demands = state.demands.filter((d) => d.id !== demand.id);
+                }
                 saveState();
                 closeModal();
                 activeTab = 'cargando';
-                showToast(`${u.economico} asignada y movida a Cargando`);
+                showToast(
+                  demandCompleted
+                    ? `${u.economico} asignada a Cargando · Demanda completada y quitada`
+                    : `${u.economico} asignada y movida a Cargando (${demand.cantidadAsignada}/${demand.cantidadRequerida})`
+                );
                 render();
               }
             });
@@ -2338,6 +2348,29 @@ apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
             showToast(`${u.economico} movida a Esperando Destino`);
             render();
           }
+        } else if (action === 'back-to-waiting') {
+          const u = state.units.find((x) => x.id === id);
+          if (!u) return;
+          confirmActionModal(
+            'Regresar a Esperando Destino',
+            `¿Regresar ${u.economico} a Esperando Destino? Se anulará el despacho actual (${u.despacho?.folioUnico || 'S/F'}) para corregirlo.`,
+            'Regresar',
+            () => {
+              if (Array.isArray(state.historialDespachos) && u.despacho?.folioUnico) {
+                state.historialDespachos = state.historialDespachos.filter(
+                  (h) => !(h.economico === u.economico && h.folioUnico === u.despacho.folioUnico)
+                );
+              }
+              u.status = 'esperando';
+              u.despacho = null;
+              u.descarga = null;
+              u.ubicacion = 'Patio de Espera';
+              u.updatedAt = nowStr();
+              saveState();
+              showToast(`${u.economico} regresada a Esperando Destino`, 'info');
+              render();
+            }
+          );
         } else if (action === 'back-to-loading') {
           const u = state.units.find((x) => x.id === id);
           if (u) {
@@ -2434,7 +2467,13 @@ apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
           }
           body.querySelector('#fbConfigForm').addEventListener('submit', (e) => {
             e.preventDefault();
-            const raw = new FormData(e.target).get('configJson').trim();
+            let raw = new FormData(e.target).get('configJson').trim();
+            // Permitir pegar el bloque tal cual viene de Firebase (con o sin const firebaseConfig =, sin llaves o sin comillas en claves)
+            raw = raw.replace(/^const\s+firebaseConfig\s*=\s*/i, '').replace(/;\s*$/, '').trim();
+            if (!raw.startsWith('{')) raw = '{' + raw;
+            if (!raw.endsWith('}')) raw = raw + '}';
+            raw = raw.replace(/,\s*}/g, '}');
+            raw = raw.replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":');
             try {
               const parsed = JSON.parse(raw);
               if (!parsed.apiKey || !parsed.databaseURL) {
