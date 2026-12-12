@@ -167,8 +167,8 @@
       const FB_CONFIG_KEY = 'logistica_firebase_config_v1';
       // Opcional: pega aquí tu objeto firebaseConfig antes de subir el HTML a Hosting/GitHub Pages
       // para que cualquier persona se conecte automáticamente en modo Solo Lectura.
-      const HARDCODED_FIREBASE_CONFIG = 
-{
+      const HARDCODED_FIREBASE_CONFIG =
+ {
   apiKey: "AIzaSyD6OpWQLq9-UadjnA__vqTbBsXGz5nZKKg",
   authDomain: "logistica-cosecha-caz.firebaseapp.com",
   databaseURL: "https://logistica-cosecha-caz-default-rtdb.firebaseio.com",
@@ -704,14 +704,24 @@
             render();
           });
 
+          const toArr = (v) => Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : []);
           fbDb.ref('logistica_carga').on('value', (snap) => {
             const val = snap.val();
-            if (val && Array.isArray(val.units) && Array.isArray(val.demands)) {
-              if (!val.diaAnterior) val.diaAnterior = DEFAULT_DATA.diaAnterior;
-              if (!Array.isArray(val.historialDespachos)) val.historialDespachos = [];
-              state = val;
-              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-              render();
+            if (val && typeof val === 'object') {
+              const units = toArr(val.units);
+              const demands = toArr(val.demands);
+              const historialDespachos = toArr(val.historialDespachos);
+              if (units.length > 0 || demands.length > 0 || val.diaAnterior || historialDespachos.length > 0) {
+                state = {
+                  ...val,
+                  diaAnterior: val.diaAnterior || DEFAULT_DATA.diaAnterior,
+                  units,
+                  demands,
+                  historialDespachos
+                };
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+                render();
+              }
             }
           }, (err) => {
             showToast('No se pudo leer Firebase: ' + (err?.message || 'revisa reglas'), 'error');
